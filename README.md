@@ -21,32 +21,34 @@ The tag workflow builds the Windows x86-64 VST3 and Standalone application, runs
 
 Install the `.vst3` bundle using your DAW's plugin installation instructions. The Standalone application is included in the same archive.
 
-## Deploy with Docker
+## Deploy with Docker (blue-green)
 
-Docker Compose builds the complete application image, including the Emscripten
-WebAssembly engine, Vite browser app, and Nginx server. The running container
-therefore always serves the application built from the checked-out source.
+The NAS deployment uses two application slots behind a persistent Nginx reverse proxy:
 
-On the NAS, update the checkout and rebuild/recreate the app with:
+- `synth-blue` and `synth-green` run the same built application image.
+- `synth-proxy` owns the public host port (`SYNTH_PORT`, default `4173`) and routes requests to the active slot.
+- `deploy/active-upstream.conf` records the active slot.
+- `scripts/deploy.sh` builds the image, starts the inactive slot, waits for its health check, then atomically changes the upstream and reloads Nginx.
+- The previous slot remains running after cutover. `scripts/rollback.sh` switches traffic back to it after checking that it is healthy.
+
+The proxy resolves the selected container through Docker's embedded DNS at request time, so a container IP change does not require a proxy rebuild. The resolver is deliberately configured inside the request location.
+
+On the NAS, update the checkout and deploy:
 
 ```sh
 git pull --ff-only origin main
-docker compose up -d --build --force-recreate
-```
-
-This is the supported deployment cycle. No separate deploy script, host Node.js
-installation, release directory, or bind-mounted `data/current` directory is
-required. Docker Compose reads `.env` automatically; set `SYNTH_PORT` there
-if the default host port (`4173`) needs to change.
-
-To run the same deployment through the helper script:
-
-```sh
 bash scripts/deploy.sh
 ```
 
-The helper executes the same build-and-recreate operation and also supports
-Synology's standalone `docker-compose` v1 command.
+To return traffic to the previous slot:
+
+```sh
+bash scripts/rollback.sh
+```
+
+Docker Compose v2 and Synology's standalone `docker-compose` v1 command are supported. Set `SYNTH_PORT` in the Compose `.env` file if the NAS reverse proxy should reach the service on a port other than `4173`.
+
+The first deployment replaces the previous single-container service on that host port with the proxy. Subsequent deployments switch between slots without stopping the currently serving application. The application is stateless, so no persistent application data volume is needed.
 
 ## Local development
 
@@ -85,21 +87,14 @@ Use `windows-x86_64` or `macos-universal` for the corresponding platform build.
 
 The main browser app runs the shared JUCE-independent C++ engine compiled to WebAssembly in an AudioWorklet. The original Web Audio synth remains fully available at `/legacy/`. Browsers require a user gesture before audio can start.
 
-
 ## DAW compatibility
 
 Every Windows native release build runs the VST3 through [Tracktion pluginval](https://github.com/Tracktion/pluginval) at strictness level 5 after the processor MIDI/audio/state smoke tests. This is a compatibility gate, not a substitute for opening the plugin in commercial DAWs. Before declaring a DAW supported, perform and record the manual host matrix in `plugin/README.md`.
 
-
 ## Shared browser engine and legacy synth
 
-The root page uses the same portable C++ voice engine as the native plugin. Its
-WebAssembly module is loaded by an AudioWorklet; the worklet reuses preallocated
-linear-memory buffers while processing audio blocks. The full original browser
-synth (including its original Web Audio engine, UI, keyboard, MIDI CC mapping,
-and microphone pitch workflow) remains available at:
+The root page uses the same portable C++ voice engine as the native plugin. Its WebAssembly module is loaded by an AudioWorklet; the worklet reuses preallocated linear-memory buffers while processing audio blocks. The full original browser synth (including its original Web Audio engine, UI, keyboard, MIDI CC mapping, and microphone pitch workflow) remains available at:
 
 - `/legacy/`
 
-The deployment Dockerfile builds both pages and the WebAssembly module. The
-browser build requires Emscripten 3.1.74; CI and the deployment image provide it.
+The deployment Dockerfile builds both pages and the WebAssembly module. The browser build requires Emscripten 3.1.74; CI and the deployment image provide it.
