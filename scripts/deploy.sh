@@ -24,30 +24,6 @@ case "$active_slot" in
         ;;
 esac
 
-target_service="synth-$target_slot"
-
-# During the one-time migration, preserve the old single-container image as
-# the blue slot before replacing its public-port binding with the proxy.
-legacy_ids="$(docker ps -aq --filter label=com.docker.compose.service=web-play-synth)"
-legacy_image_id=""
-if [[ -n "$legacy_ids" ]]; then
-    legacy_container_id="$(printf '%s\n' "$legacy_ids" | head -n1)"
-    legacy_image_id="$(docker inspect --format '{{.Image}}' "$legacy_container_id")"
-    docker tag "$legacy_image_id" web-play-synth:previous
-fi
-
-echo "Building the new synth image for the inactive $target_slot slot."
-docker build --target runtime --tag web-play-synth:local .
-
-if [[ -n "$legacy_image_id" ]]; then
-    echo "Preserving the previous single-container image in synth-blue."
-    SYNTH_IMAGE=web-play-synth:previous "${COMPOSE[@]}" up -d --no-deps synth-blue
-    wait_for_healthy synth-blue
-fi
-
-echo "Starting $target_service."
-"${COMPOSE[@]}" up -d --no-deps "$target_service"
-
 wait_for_healthy() {
     local service="$1"
     local container_id status attempt
@@ -74,6 +50,30 @@ wait_for_healthy() {
     docker logs --tail 80 "$container_id" >&2 || true
     return 1
 }
+
+target_service="synth-$target_slot"
+
+# During the one-time migration, preserve the old single-container image as
+# the blue slot before replacing its public-port binding with the proxy.
+legacy_ids="$(docker ps -aq --filter label=com.docker.compose.service=web-play-synth)"
+legacy_image_id=""
+if [[ -n "$legacy_ids" ]]; then
+    legacy_container_id="$(printf '%s\n' "$legacy_ids" | head -n1)"
+    legacy_image_id="$(docker inspect --format '{{.Image}}' "$legacy_container_id")"
+    docker tag "$legacy_image_id" web-play-synth:previous
+fi
+
+echo "Building the new synth image for the inactive $target_slot slot."
+docker build --target runtime --tag web-play-synth:local .
+
+if [[ -n "$legacy_image_id" ]]; then
+    echo "Preserving the previous single-container image in synth-blue."
+    SYNTH_IMAGE=web-play-synth:previous "${COMPOSE[@]}" up -d --no-deps synth-blue
+    wait_for_healthy synth-blue
+fi
+
+echo "Starting $target_service."
+"${COMPOSE[@]}" up -d --no-deps "$target_service"
 
 wait_for_healthy "$target_service"
 
