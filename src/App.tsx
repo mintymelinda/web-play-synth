@@ -168,6 +168,74 @@ function Select({ label, value, options, onChange, disabled = false }: { label: 
   return <label className="select-control"><span>{label}</span><select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>{options.map((option) => <option key={option} value={option}>{option.toUpperCase()}</option>)}</select></label>;
 }
 
+function envelopeGraphPaths(value: Envelope) {
+  const attack = Math.max(0.005, value.attack);
+  const decay = Math.max(0.005, value.decay);
+  const sustainHold = 1;
+  const release = Math.max(0.005, value.release);
+  const total = attack + decay + sustainHold + release;
+  const width = 242;
+  const xAttack = 9 + width * attack / total;
+  const xDecay = xAttack + width * decay / total;
+  const xRelease = xDecay + width * sustainHold / total;
+  const sustainY = 56 - Math.min(1, Math.max(0, value.sustain)) * 48;
+  const line = `M9 56 L${xAttack.toFixed(2)} 8 L${xDecay.toFixed(2)} ${sustainY.toFixed(2)} L${xRelease.toFixed(2)} ${sustainY.toFixed(2)} L251 56`;
+  return { line, fill: `${line} L251 60 L9 60Z` };
+}
+
+function waveformSample(waveform: Waveform, phase: number) {
+  const cycle = ((phase % 1) + 1) % 1;
+  if (waveform === "square") return cycle < 0.5 ? 1 : -1;
+  if (waveform === "sawtooth") return cycle * 2 - 1;
+  if (waveform === "triangle") return 1 - 4 * Math.abs(cycle - 0.5);
+  return Math.sin(cycle * Math.PI * 2);
+}
+
+function lfoGraphPath(waveform: Waveform, rate: number) {
+  return Array.from({ length: 481 }, (_, index) => {
+    const x = (index / 480) * 240;
+    const sample = waveformSample(waveform, (index / 480) * rate);
+    const y = 17.5 - sample * 12;
+    return `${index === 0 ? "M" : "L"}${x.toFixed(2)} ${y.toFixed(2)}`;
+  }).join(" ");
+}
+
+function OutputMonitor({ engine, active }: { engine: SynthEngine; active: boolean }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context || !active) return;
+    const samples = new Float32Array(512);
+    let frame = 0;
+    const draw = () => {
+      const bounds = canvas.getBoundingClientRect();
+      const ratio = window.devicePixelRatio || 1;
+      const width = Math.max(1, Math.round(bounds.width * ratio));
+      const height = Math.max(1, Math.round(bounds.height * ratio));
+      if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+      engine.getOutputSamples(samples);
+      context.clearRect(0, 0, width, height);
+      context.beginPath();
+      const center = height / 2;
+      samples.forEach((sample, index) => {
+        const x = (index / (samples.length - 1)) * width;
+        const y = center - sample * center * 0.88;
+        if (index === 0) context.moveTo(x, y); else context.lineTo(x, y);
+      });
+      context.strokeStyle = "#65d9d1";
+      context.lineWidth = Math.max(1, ratio * 1.35);
+      context.stroke();
+      frame = window.requestAnimationFrame(draw);
+    };
+    frame = window.requestAnimationFrame(draw);
+    return () => window.cancelAnimationFrame(frame);
+  }, [engine, active]);
+  return <div className="output-monitor">
+    <canvas ref={canvasRef} role="img" aria-label="Live master output waveform" />
+    <span>MASTER OUTPUT · LIVE</span>
+  </div>;
+}
 function EnvelopePanel({ title, value, onChange, accent }: { title: string; value: Envelope; onChange: (v: Envelope) => void; accent: string }) {
   const fields: { key: keyof Envelope; label: string; min: number; max: number; step: number; format: (n: number) => string }[] = [
     { key: "attack", label: "ATTACK", min: 0.005, max: 4, step: 0.005, format: (n) => `${n.toFixed(2)}s` },
@@ -177,7 +245,7 @@ function EnvelopePanel({ title, value, onChange, accent }: { title: string; valu
   ];
   return <section className="module envelope-module">
     <div className="module-heading"><span className={`module-led ${accent}`} /><div><span className="eyebrow">MODULATION</span><h2>{title}</h2></div><span className="module-index">ENV / 0{accent === "violet" ? "1" : "2"}</span></div>
-    <div className="envelope-visual"><svg viewBox="0 0 260 66" role="img" aria-label={`${title} envelope shape`}><path d="M8 56 L40 8 L104 34 L190 34 L250 56" className={`envelope-line ${accent}`} /><path d="M8 56 L40 8 L104 34 L190 34 L250 56 L250 60 L8 60Z" className={`envelope-fill ${accent}`} /></svg></div>
+    <div className="envelope-visual"><svg viewBox="0 0 260 66" role="img" aria-label={`${title} ADSR envelope shape`}><path d={envelopeGraphPaths(value).line} className={`envelope-line ${accent}`} /><path d={envelopeGraphPaths(value).fill} className={`envelope-fill ${accent}`} /></svg></div>
     <div className="knob-row envelope-knobs">{fields.map((field) => <Knob key={field.key} label={field.label} value={value[field.key]} min={field.min} max={field.max} step={field.step} display={field.format} onChange={(n) => onChange({ ...value, [field.key]: n })} />)}</div>
   </section>;
 }
@@ -561,7 +629,7 @@ export default function App() {
         <div className="module-heading"><span className="module-led cyan" /><div><span className="eyebrow">VOLTAGE CONTROLLED OSCILLATOR</span><h2>VCO 01</h2></div><span className="module-index">OSC / 01</span></div>
         <Select label="WAVEFORM" value={settings.oscillator1.waveform} options={["sawtooth", "square", "triangle", "sine"]} onChange={(v) => update("oscillator1", { ...settings.oscillator1, waveform: v as Waveform })} />
         <div className="knob-row"><Knob label="OCTAVE" value={settings.oscillator1.octave} min={-2} max={2} step={1} display={(n) => `${n > 0 ? "+" : ""}${n}`} onChange={(n) => update("oscillator1", { ...settings.oscillator1, octave: n })} /><Knob label="TUNE" value={settings.oscillator1.tune} min={-12} max={12} display={(n) => `${n > 0 ? "+" : ""}${n} st`} onChange={(n) => update("oscillator1", { ...settings.oscillator1, tune: n })} /><Knob label="LEVEL" value={settings.oscillator1.level} min={0} max={1} display={(n) => `${Math.round(n * 100)}%`} onChange={(n) => update("oscillator1", { ...settings.oscillator1, level: n })} /></div>
-        <div className="wave-preview"><svg viewBox="0 0 240 35" preserveAspectRatio="none"><path d={settings.oscillator1.waveform === "sawtooth" ? "M0 30 L60 5 L60 30 L120 5 L120 30 L180 5 L180 30 L240 5" : settings.oscillator1.waveform === "square" ? "M0 27 L0 8 L60 8 L60 27 L120 27 L120 8 L180 8 L180 27 L240 27" : settings.oscillator1.waveform === "triangle" ? "M0 27 L30 5 L60 27 L90 5 L120 27 L150 5 L180 27 L210 5 L240 27" : "M0 17 C15 -2 45 -2 60 17 S105 36 120 17 S165 -2 180 17 S225 36 240 17"} /></svg><span>WAVEFORM MONITOR</span></div>
+        <div className="wave-preview"><svg viewBox="0 0 240 35" preserveAspectRatio="none"><path d={settings.oscillator1.waveform === "sawtooth" ? "M0 30 L60 5 L60 30 L120 5 L120 30 L180 5 L180 30 L240 5" : settings.oscillator1.waveform === "square" ? "M0 27 L0 8 L60 8 L60 27 L120 27 L120 8 L180 8 L180 27 L240 27" : settings.oscillator1.waveform === "triangle" ? "M0 27 L30 5 L60 27 L90 5 L120 27 L150 5 L180 27 L210 5 L240 27" : "M0 17 C15 -2 45 -2 60 17 S105 36 120 17 S165 -2 180 17 S225 36 240 17"} /></svg><span>WAVEFORM SHAPE</span></div>
       </div>
 
       <div className="mixer-module module">
@@ -569,6 +637,7 @@ export default function App() {
         <div className="mixer-channel"><span className="channel-name">01 <b>VCO 1</b></span><div className="meter-track"><span style={{ width: `${settings.oscillator1.level * 100}%` }} /></div><strong>{Math.round(settings.oscillator1.level * 100)}</strong></div>
         <div className="mixer-channel"><span className="channel-name">02 <b>VCO 2</b></span><div className="meter-track second"><span style={{ width: `${settings.oscillator2.level * 100}%` }} /></div><strong>{Math.round(settings.oscillator2.level * 100)}</strong></div>
         <div className="mixer-sum"><span>SUM OUTPUT</span><strong>{Math.round((settings.oscillator1.level + settings.oscillator2.level) * 50)}<small>%</small></strong></div>
+        <OutputMonitor engine={engine.current} active={powered} />
         <div className="mixer-note"><Cable size={14} /> BOTH OSCILLATORS ROUTED TO FILTER BUS</div>
       </div>
 
@@ -576,7 +645,7 @@ export default function App() {
         <div className="module-heading"><span className="module-led violet" /><div><span className="eyebrow">VOLTAGE CONTROLLED OSCILLATOR</span><h2>VCO 02</h2></div><span className="module-index">OSC / 02</span></div>
         <Select label="WAVEFORM" value={settings.oscillator2.waveform} options={["sawtooth", "square", "triangle", "sine"]} disabled={settings.oscillator2.hardSync} onChange={(v) => update("oscillator2", { ...settings.oscillator2, waveform: v as Waveform })} />
         <div className="knob-row"><Knob label="OCTAVE" value={settings.oscillator2.octave} min={-2} max={2} step={1} display={(n) => `${n > 0 ? "+" : ""}${n}`} onChange={(n) => update("oscillator2", { ...settings.oscillator2, octave: n })} /><Knob label="TUNE" value={settings.oscillator2.tune} min={-12} max={12} display={(n) => `${n > 0 ? "+" : ""}${n} st`} onChange={(n) => update("oscillator2", { ...settings.oscillator2, tune: n })} /><Knob label="LEVEL" value={settings.oscillator2.level} min={0} max={1} display={(n) => `${Math.round(n * 100)}%`} onChange={(n) => update("oscillator2", { ...settings.oscillator2, level: n })} /></div>
-        <div className="wave-preview violet-wave"><svg viewBox="0 0 240 35" preserveAspectRatio="none"><path d={settings.oscillator2.waveform === "sawtooth" ? "M0 30 L60 5 L60 30 L120 5 L120 30 L180 5 L180 30 L240 5" : settings.oscillator2.waveform === "square" ? "M0 27 L0 8 L60 8 L60 27 L120 27 L120 8 L180 8 L180 27 L240 27" : settings.oscillator2.waveform === "triangle" ? "M0 27 L30 5 L60 27 L90 5 L120 27 L150 5 L180 27 L210 5 L240 27" : "M0 17 C15 -2 45 -2 60 17 S105 36 120 17 S165 -2 180 17 S225 36 240 17"} /></svg><span>{settings.oscillator2.hardSync ? "HARD-SYNC WAVEFORM" : "WAVEFORM MONITOR"}</span></div>
+        <div className="wave-preview violet-wave"><svg viewBox="0 0 240 35" preserveAspectRatio="none"><path d={settings.oscillator2.waveform === "sawtooth" ? "M0 30 L60 5 L60 30 L120 5 L120 30 L180 5 L180 30 L240 5" : settings.oscillator2.waveform === "square" ? "M0 27 L0 8 L60 8 L60 27 L120 27 L120 8 L180 8 L180 27 L240 27" : settings.oscillator2.waveform === "triangle" ? "M0 27 L30 5 L60 27 L90 5 L120 27 L150 5 L180 27 L210 5 L240 27" : "M0 17 C15 -2 45 -2 60 17 S105 36 120 17 S165 -2 180 17 S225 36 240 17"} /></svg><span>{settings.oscillator2.hardSync ? "HARD-SYNC WAVEFORM" : "WAVEFORM SHAPE"}</span></div>
         <div className="vco2-mod-controls">
           <div className="vco2-mod-heading"><span>VCO 2 MODES</span><small>Controls that change how VCO 2 interacts with VCO 1</small></div>
           <button type="button" className={`sync-button ${settings.oscillator2.hardSync ? "is-active" : ""}`} aria-pressed={settings.oscillator2.hardSync} onClick={() => update("oscillator2", { ...settings.oscillator2, hardSync: !settings.oscillator2.hardSync })}>
@@ -615,6 +684,12 @@ export default function App() {
           <Knob label="PITCH DEPTH" value={settings.lfo.pitchDepth} min={0} max={25} step={0.1} display={(n) => `${n.toFixed(1)} Hz`} onChange={(n) => update("lfo", { ...settings.lfo, pitchDepth: n })} />
           <Knob label="FILTER DEPTH" value={settings.lfo.filterDepth} min={0} max={5000} step={10} display={(n) => `${Math.round(n)} Hz`} onChange={(n) => update("lfo", { ...settings.lfo, filterDepth: n })} />
         </div>
+      </div>
+      <div className="lfo-wave-preview" aria-label={`LFO waveform at ${settings.lfo.rate.toFixed(1)} hertz`}>
+        <svg viewBox="0 0 240 35" preserveAspectRatio="none" role="img" aria-label="LFO waveform over one second">
+          <path d={lfoGraphPath(settings.lfo.waveform, settings.lfo.rate)} />
+        </svg>
+        <span>LFO SHAPE · 1 SECOND / {settings.lfo.rate.toFixed(1)} HZ</span>
       </div>
       <div className="lfo-destination-hints">
         <span><b>PITCH</b> gently bends both oscillator pitches</span>
