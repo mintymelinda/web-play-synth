@@ -192,3 +192,12 @@
 
 
 .plugin-download{display:flex;align-items:center;justify-content:space-between;gap:24px;margin:0 0 30px;padding:22px 25px;border:1px solid #456c69;border-radius:8px;background:linear-gradient(110deg,#1a2928,#1b2021 68%);box-shadow:0 10px 28px #0003}.plugin-download-copy h2{margin:5px 0 6px;color:#eff0eb;font:600 20px var(--display);letter-spacing:.4px}.plugin-download-copy p{margin:0;color:#a4afaa;font-size:12px}.plugin-download-button{display:flex;flex:none;flex-direction:column;align-items:center;gap:5px;padding:13px 20px;border:1px solid #65d9d1;border-radius:5px;background:#65d9d1;color:#10201e;text-decoration:none;text-align:center;font:600 11px var(--mono);letter-spacing:.7px;transition:background .15s,border-color .15s}.plugin-download-button:hover{background:#8be8df;border-color:#8be8df}.plugin-download-button small{font:9px var(--mono);letter-spacing:.2px;color:#25413d}@media(max-width:700px){.plugin-download{align-items:stretch;flex-direction:column;padding:18px}.plugin-download-button{width:100%}}
+
+/* Live graph displays for the API-based browser synth. */
+.output-monitor{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;margin:0 0 13px;padding:8px 0 10px;border-bottom:1px solid #2b3133}
+.output-monitor canvas{display:block;width:100%;height:42px;min-width:0}
+.output-monitor span,.lfo-wave-preview span{font:7px var(--mono);letter-spacing:.7px;color:var(--muted);white-space:nowrap}
+.lfo-wave-preview{display:flex;align-items:center;gap:14px;margin:4px 0 13px;padding:9px 10px;border:1px solid #303739;border-radius:5px;background:#131719}
+.lfo-wave-preview svg{width:min(72%,520px);height:35px;overflow:visible}
+.lfo-wave-preview path{fill:none;stroke:var(--violet);stroke-width:1.5;vector-effect:non-scaling-stroke}
+@media(max-width:650px){.output-monitor{grid-template-columns:1fr;gap:5px}.output-monitor span{justify-self:end}.lfo-wave-preview{align-items:flex-start;flex-direction:column;gap:5px}.lfo-wave-preview svg{width:100%}}

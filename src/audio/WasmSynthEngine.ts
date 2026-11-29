@@ -24,6 +24,7 @@ function encodeParameters(s: SynthSettings): Float32Array {
 export class WasmSynthEngine {
   private context: AudioContext|null=null;
   private node: AudioWorkletNode|null=null;
+  private analyser: AnalyserNode|null=null;
   private settings: SynthSettings|null=null;
   private readonly voices=new Map<number,ActiveVoice>();
   private revision=0;
@@ -43,7 +44,13 @@ export class WasmSynthEngine {
         const node=new AudioWorkletNode(context,"web-play-synth",{
           numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:"explicit",processorOptions:{wasmBytes},
         });
-        this.node=node; node.connect(context.destination);
+        const analyser=context.createAnalyser();
+        analyser.fftSize=1024;
+        analyser.smoothingTimeConstant=0;
+        this.analyser=analyser;
+        this.node=node;
+        node.connect(analyser);
+        analyser.connect(context.destination);
         await new Promise<void>((resolve,reject)=>{
           const timeout=window.setTimeout(()=>reject(new Error("Timed out loading the shared WebAssembly synth engine")),15000);
           node.port.onmessage=(event:MessageEvent)=>{
@@ -55,7 +62,9 @@ export class WasmSynthEngine {
         await resumed;
       }catch(error){
         window.__WPS_ENGINE_ERROR__=error instanceof Error?error.message:String(error);
-        this.node?.disconnect(); this.node=null; this.context=null;
+        this.node?.disconnect(); this.node=null;
+        this.analyser?.disconnect(); this.analyser=null;
+        this.context=null;
         await context.close().catch(()=>undefined);
         throw error;
       }
@@ -64,6 +73,11 @@ export class WasmSynthEngine {
   }
 
   update(settings:SynthSettings){this.settings=settings;this.sendParameters();}
+
+  getOutputSamples(target:Float32Array<ArrayBuffer>){
+    if(this.analyser)this.analyser.getFloatTimeDomainData(target);
+    else target.fill(0);
+  }
 
   noteOn(note:number,velocity=.82,pitchFrequency:number|null=null){
     if(!this.node||this.voices.has(note))return;
