@@ -1,6 +1,6 @@
 services:
   synth-blue:
-    image: web-play-synth:local
+    image: ${SYNTH_IMAGE:-web-play-synth:local}
     container_name: web-play-synth-blue
     restart: unless-stopped
     networks:
@@ -13,7 +13,7 @@ services:
       retries: 6
 
   synth-green:
-    image: web-play-synth:local
+    image: ${SYNTH_IMAGE:-web-play-synth:local}
     container_name: web-play-synth-green
     restart: unless-stopped
     networks:
