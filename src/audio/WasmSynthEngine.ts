@@ -74,7 +74,7 @@ export class WasmSynthEngine {
 
   update(settings:SynthSettings){this.settings=settings;this.sendParameters();}
 
-  getOutputSamples(target:Float32Array){
+  getOutputSamples(target:Float32Array<ArrayBuffer>){
     if(this.analyser)this.analyser.getFloatTimeDomainData(target);
     else target.fill(0);
   }
